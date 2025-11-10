@@ -1,37 +1,599 @@
-<!DOCTYPE html>
-
+<!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>NGINX on Railway</title>
-    <meta name="description" content="Choo Choo!" />
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bossman official site</title>
+  <meta name="description" content="Bossman site with presale, airdrop link, and whitepaper page. Single-file, no build tools." />
+  <link rel="icon" href="bossman-logo.png" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React (UMD) + Babel so this file runs as-is in a browser -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Solana web3.js UMD build for Phantom transactions -->
+  <script src="https://unpkg.com/@solana/web3.js@1.95.3/lib/index.iife.min.js"></script>
+  <style>
+    :root{
+      --boss-bg1:#3b0a00; /* deep burnt orange */
+      --boss-bg2:#1f0700; /* darker base */
+      --boss-card:rgba(255,255,255,0.08);
+      --boss-accent:#fb923c; /* orange-400 */
+      --boss-accent-2:#f97316; /* orange-500 */
+    }
+    body{background: radial-gradient(1200px circle at 20% 10%, var(--boss-bg1) 0%, var(--boss-bg2) 55%, #0b0500 100%); color:#fff;}
+    .glass{backdrop-filter: blur(10px); background: var(--boss-card);}    
+    .hero-img{background: url('bossman-hero.png') center/cover no-repeat;}
+    .btn-accent{background: var(--boss-accent); color:#0b0b0b;}
+    .btn-accent:hover{filter: brightness(0.95);} 
+    .prose h3 { font-weight: 700; margin-top: 1rem; }
+    .prose p { margin-top: .5rem; color: #e5e7eb; }
+    .prose ul { margin-left: 1rem; list-style: disc; color: #e5e7eb; }
+  </style>
+</head>
+<body class="min-h-screen text-white">
+  <div id="root"></div>
 
-    <link rel="icon" href="/favicon.ico" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script type="text/babel" data-presets="react">
+    // ------------------------------------------------------------
+    // Bossman Website — Single-file React app (no build step)
+    // Pages: Home, Tokenomics, Roadmap, Presale, Airdrop, Whitepaper
+    // Images required in same folder: bossman-logo.png, bossman-hero.png
+    // ------------------------------------------------------------
 
-    <link rel="stylesheet" href="/styles.css?v=1.0" />
-  </head>
+    const hasWindow = typeof window !== 'undefined' && window !== null;
+    const hasLocation = hasWindow && window.location;
+    const hasLocalStorage = hasWindow && window.localStorage;
 
-  <body>
-    <main>
-      <img
-        src="https://railway.app/brand/logo-light.svg"
-        alt="Railway logo"
-        class="logo"
-      />
+    const routes = ['/', '/tokenomics', '/roadmap', '/presale', '/airdrop', '/whitepaper'];
 
-      <h1>NGINX on Railway</h1>
+    // Parse the hash into path + query (?admin=1) so #/presale?admin=bossman works
+    function getHashParts(){
+      if (!hasLocation) return { path: '/', params: new URLSearchParams('') };
+      const raw = window.location.hash ? window.location.hash.slice(1) : '/';
+      const [path, qs = ''] = raw.split('?');
+      return { path: routes.includes(path) ? path : '/', params: new URLSearchParams(qs) };
+    }
 
-      <p>
-        Choo Choo! This is an example of an NGINX static site running on
-        Railway.
-        <a
-          href="https://github.com/railwayapp/starters/tree/master/examples/nginx"
-          >View source</a
-        >.
-      </p>
-    </main>
+    function useHashRoute(defaultRoute = '/') {
+      const [route, setRoute] = React.useState(defaultRoute);
 
-    <script src="/script.js"></script>
-  </body>
+      React.useEffect(() => {
+        const apply = () => {
+          const { path } = getHashParts();
+          setRoute(path || defaultRoute);
+        };
+        apply();
+        if (!hasWindow) return;
+        window.addEventListener('hashchange', apply);
+        return () => window.removeEventListener('hashchange', apply);
+      }, [defaultRoute]);
+
+      const navigate = (r) => { if (hasLocation) window.location.hash = r; };
+      return { route, navigate };
+    }
+
+    // Storage helpers
+    const storage = {
+      get(k, d){ if(!hasLocalStorage) return d; try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch{return d;} },
+      set(k, v){ if(!hasLocalStorage) return; try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} },
+    };
+
+    // Site config
+    const SITE_DEFAULTS = {
+      airdropUrl: 'https://t.me/bossmanairdropBot?start=MASTER',
+      whitepaperUrl: '',
+    };
+
+    // Manual, editable price (update anytime)
+    const MANUAL_PRICE = {
+      // Example values — edit these anytime
+      perBossSOL: 0.000032,   // 1 BOSS in SOL
+      perBossUSD: 0.005,      // 1 BOSS in USD (approx)
+      note: 'Manual price — edit in index.html',
+    };
+
+    // UI Bits
+    const Container = ({children}) => (<div className="max-w-6xl mx-auto px-4">{children}</div>);
+    const NavBtn = ({active,onClick,children}) => (
+      <button onClick={onClick} className={`px-3 py-1.5 rounded-xl text-sm transition ${active? 'bg-white text-slate-900':'bg-white/10 hover:bg-white/20'}`}>{children}</button>
+    );
+
+    const Nav = ({route,onNav}) => {
+      const [open,setOpen] = React.useState(false);
+      const links = [
+        {name:'Home', path:'/'},
+        {name:'Tokenomics', path:'/tokenomics'},
+        {name:'Roadmap', path:'/roadmap'},
+        {name:'Presale', path:'/presale'},
+        {name:'Airdrop', path:'/airdrop'},
+        {name:'Whitepaper', path:'/whitepaper'},
+      ];
+      return (
+        <nav className="sticky top-0 z-50 backdrop-blur bg-orange-900/60 border-b border-white/10">
+          <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <img src="bossman-logo.png" alt="Bossman" className="w-8 h-8 rounded-lg" />
+              <span className="font-semibold tracking-tight">Bossman</span>
+            </div>
+            <button className="md:hidden text-2xl" onClick={()=>setOpen(!open)} aria-label="Toggle menu">☰</button>
+            <div className="hidden md:flex items-center gap-1">
+              {links.map(l=> (
+                <NavBtn key={l.path} active={route===l.path} onClick={()=>onNav(l.path)}>{l.name}</NavBtn>
+              ))}
+            </div>
+          </div>
+          {open && (
+            <div className="md:hidden bg-orange-950/95 border-t border-white/10 flex flex-col items-start p-4 space-y-2">
+              {links.map(l=> (
+                <NavBtn key={l.path} active={route===l.path} onClick={()=>{onNav(l.path); setOpen(false);}}>{l.name}</NavBtn>
+              ))}
+            </div>
+          )}
+        </nav>
+      );
+    };
+
+    const Card = ({children, className=''}) => (<div className={`rounded-2xl glass p-6 shadow-xl ${className}`}>{children}</div>);
+    const CTA = ({ href, children, disabled }) => (
+      <a href={disabled? undefined: href} target="_blank" rel="noreferrer" className={`px-5 py-3 rounded-2xl font-semibold ${disabled? 'bg-white/10 text-white/50 cursor-not-allowed': 'btn-accent'}`} onClick={(e)=>{ if(disabled) e.preventDefault(); }}>{children}</a>
+    );
+
+    // Pages
+    const HomePage = ({ goPresale, siteCfg }) => (
+  <div className="pb-12">
+    {/* HERO */}
+    <section
+      className="relative rounded-b-3xl overflow-hidden"
+      style={{
+        backgroundImage: 'url("bossman-hero.png")',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        minHeight: '260px'
+      }}
+    >
+      <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/40 to-black/60" />
+      <div className="relative z-10 max-w-6xl mx-auto px-4 py-10 flex items-center gap-4">
+        <img src="bossman-logo.png" alt="Bossman" className="w-16 h-16 rounded-2xl shadow" />
+        <div>
+          <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight">Bossman  Meme Power on Solana</h1>
+          <p className="mt-2 text-white/80 max-w-2xl">
+            Community-driven token with a real plan: fair public presale, clean tokenomics,
+            and a coming AI trading assistant for Solana users.
+          </p>
+
+          {/* Price badge (manual) */}
+          <div className="mt-3 flex items-center gap-2">
+            <span className="px-3 py-1 rounded-full bg-white/10 text-white/90 text-sm">
+              💰 Current Price: <b>1 BMAN</b> = {MANUAL_PRICE.perBossSOL} SOL
+              {MANUAL_PRICE.perBossUSD ? ` (≈ $${MANUAL_PRICE.perBossUSD})` : ''}
+            </span>
+          </div>
+
+          <div className="mt-5 flex items-center gap-3 flex-wrap">
+            <a href="#/presale" onClick={goPresale} className="px-5 py-3 rounded-2xl bg-emerald-400 text-slate-900 font-semibold">Join Presale</a>
+            <a href="#/tokenomics" className="px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/20">View Tokenomics</a>
+            <CTA href={siteCfg.airdropUrl} disabled={!siteCfg.airdropUrl}>Join Airdrop</CTA>
+            <a href="#/whitepaper" className="px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/20">Read Whitepaper</a>
+          </div>
+          {/* CONTACT LINKS */}
+<div className="mt-4 flex flex-wrap items-center gap-3">
+  {/* X / Twitter */}
+  <a href="https://x.com/boss_man_team?t=gRt5tVJCl3BmL6ICFKDlUQ&s=09" target="_blank" rel="noreferrer"
+     className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20">
+    {/* X icon */}
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 3H21l-6.555 7.49L22.5 21h-5.844l-4.59-5.396L6.75 21H3l7.12-8.13L1.5 3h5.906l4.205 4.94L18.244 3Zm-2.052 16.5h2.016L7.88 4.5H5.863L16.192 19.5Z"/></svg>
+    <span className="text-sm">X (Twitter)</span>
+  </a>
+
+  {/* Telegram */}
+  <a href="https://t.me/bossmandao" target="_blank" rel="noreferrer"
+     className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20">
+    {/* Telegram icon */}
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M21.944 4.662c.34-.146.7.19.58.54L19.2 20.07c-.1.33-.47.49-.78.35l-5.35-2.48-2.77 2.68c-.31.3-.83.16-.96-.26l-1.06-3.33-3.49-1.1c-.41-.13-.43-.7-.03-.86l16.19-7.23zM8.51 14.7l.53 1.68 1.16-1.13 6.6-6.37-8.29 5.82z"/></svg>
+    <span className="text-sm">Telegram</span>
+  </a>
+
+  {/* CoinMarketCap */}
+  <a href="https://coinmarketcap.com/currencies/bossman" target="_blank" rel="noreferrer"
+     className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20">
+    {/* CMC icon */}
+    <svg width="16" height="16" viewBox="0 0 32 32" fill="currentColor"><path d="M16 2.667C8.64 2.667 2.667 8.64 2.667 16S8.64 29.333 16 29.333 29.333 23.36 29.333 16 23.36 2.667 16 2.667zm7.467 14.346c0 3.92-3.18 7.1-7.1 7.1H9.78a.78.78 0 010-1.56h6.587a5.54 5.54 0 000-11.08H9.78a.78.78 0 010-1.56h6.587c3.92 0 7.1 3.18 7.1 7.1z"/></svg>
+    <span className="text-sm">CoinMarketCap</span>
+  </a>
+</div>
+
+        </div>
+      </div>
+    </section>
+
+    {/* ABOUT / USP */}
+    <section className="mt-10 grid md:grid-cols-3 gap-6 px-4 max-w-6xl mx-auto">
+      <Card>
+        <h3 className="font-semibold text-lg">What is Bossman?</h3>
+        <p className="text-sm text-white/80 mt-2">
+          Bossman (BMAN) is a community-driven meme coin on <b>Solana</b>.
+          We prioritise fair access (public presale), transparent comms, and
+          fun utilities that actually get used by the community.
+        </p>
+      </Card>
+      <Card>
+        <h3 className="font-semibold text-lg">Future: AI Trading Bot</h3>
+        <p className="text-sm text-white/80 mt-2">
+          We’re building an <b>AI assistant</b> that helps users with Solana trading signals —
+          scanning DEX liquidity, on-chain flow, momentum, and social buzz to provide simple calls
+          like “watchlist”, “caution”, and “high-conviction”. Alerts will be delivered via Telegram + web.
+        </p>
+      </Card>
+      <Card>
+        <h3 className="font-semibold text-lg">Why Solana?</h3>
+        <p className="text-sm text-white/80 mt-2">
+          Low fees, fast finality, and strong DeFi + meme culture. It’s the perfect chain for a viral,
+          utility-backed meme brand.
+        </p>
+      </Card>
+    </section>
+
+    {/* QUICK ACTIONS */}
+    <section className="mt-10 grid md:grid-cols-3 gap-6 px-4 max-w-6xl mx-auto">
+      <Card>
+        <h3 className="font-semibold">How to Join</h3>
+        <ul className="list-disc pl-5 text-sm text-white/90 mt-2 space-y-1">
+          <li>Join the <a className="underline" href="#/presale">Presale</a></li>
+          <li>Complete the <a className="underline" href="#/airdrop">Airdrop</a> tasks</li>
+          <li>Read the <a className="underline" href="#/whitepaper">Whitepaper</a></li>
+        </ul>
+      </Card>
+      <Card>
+        <h3 className="font-semibold">Fair Launch DNA</h3>
+        <p className="text-sm text-white/80 mt-2">
+          Transparent tokenomics, public presale, and a clear roadmap — no confusing taxes.
+        </p>
+      </Card>
+      <Card>
+        <h3 className="font-semibold">Lightning Fast</h3>
+        <p className="text-sm text-white/80 mt-2">
+          Transactions confirm in seconds on Solana’s high-throughput network.
+        </p>
+      </Card>
+    </section>
+ 
+  {/* PARTNERSHIPS */}
+<section className="mt-14 px-4 max-w-6xl mx-auto">
+  <div className="text-center mb-4">
+    <h3 className="text-lg font-semibold">Partnerships</h3>
+  </div>
+  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 place-items-center text-white/80">
+    {/* Phantom */}
+    <a href="https://phantom.app" target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-white">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm4.4 8.2c-.3 2.4-2.1 5.43-4.32 5.43-1.2 0-2-.67-2.2-1.63-.2.28-.7.6-1.1.6-.7 0-1.3-.57-1.3-1.45 0-1.67 1.6-3.5 3.72-3.5.7 0 1.28.2 1.65.54.23-.9.97-1.54 1.87-1.54 1.16 0 2.03 1.02 1.78 2.55z"/></svg>
+      <span className="text-sm">Phantom</span>
+    </a>
+
+    {/* Raydium */}
+    <a href="https://raydium.io" target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-white">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l9 5v10l-9 5-9-5V7l9-5zm0 2.2L5 7.6v8.8l7 3.9 7-3.9V7.6l-7-3.4zm-3 9.8h6v2H9v-2zm0-6h9v2H9V8z"/></svg>
+      <span className="text-sm">Raydium</span>
+    </a>
+
+    {/* Jupiter */}
+    <a href="https://jup.ag" target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-white">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="9"/><path fill="#000" d="M5 12h14v2H5zM7 8h10v2H7z"/></svg>
+      <span className="text-sm">Jupiter</span>
+    </a>
+
+    {/* Solana */}
+    <a href="https://solana.com" target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-white">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M7 6l2-2h10l-2 2H7zm0 6l2-2h10l-2 2H7zm0 6l2-2h10l-2 2H7z"/></svg>
+      <span className="text-sm">Solana</span>
+    </a>
+
+    {/* Cointool */}
+    <a href="https://cointool.app" target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-white">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3 12l9-9 9 9-9 9-9-9zm9-5l5 5-5 5-5-5 5-5z"/></svg>
+      <span className="text-sm">Cointool</span>
+    </a>
+  </div>
+</section>
+</div>
+);
+
+
+    const TokenomicsPage = () => (
+      <div className="py-12">
+        <h2 className="text-3xl font-bold tracking-tight">Tokenomics</h2>
+        <p className="text-white/80 mt-2">Numbers you can understand at a glance.</p>
+        <section className="mt-6 grid md:grid-cols-3 gap-6">
+          <Card>
+            <h3 className="font-semibold text-lg">Supply</h3>
+            <ul className="mt-3 text-sm text-white/90 space-y-2">
+              <li><span className="text-white/70">Total Supply:</span> 1,000,000,000 BOSS</li>
+               <li><span className="text-white/70">Smart Contract:</span> 39u7QZR2CLjXchzadSAv4DP3N3AbeMBwPYYBobDLr66rNACdYyRb7LF6urKMbbJC42pcXqGQSMBqy2nz423741dC</li>
+              <li><span className="text-white/70">Decimals:</span> 9 (typical SPL)</li>
+              <li><span className="text-white/70">Network:</span> Solana</li>
+            </ul>
+          </Card>
+          <Card>
+            <h3 className="font-semibold text-lg">Allocation (example)</h3>
+            <ul className="mt-3 text-sm text-white/90 space-y-2">
+              <li>Presale: 20%</li>
+              <li>Liquidity: 15%</li>
+              <li>Community(Airdrop): 50%</li>
+              <li>Treasury: 10%</li>
+              <li>Team (Vested): 5%</li>
+            </ul>
+          </Card>
+          <Card>
+            <h3 className="font-semibold text-lg">Presale is live</h3>
+            <h3 className="font-semibold text-lg">Airdrop is live</h3>
+            <h3 className="font-semibold text-lg">Listing coming soon...</h3>
+            
+          </Card>
+        </section>
+      </div>
+    );
+
+    const RoadmapPage = () => (
+      <div className="py-12">
+        <h2 className="text-3xl font-bold tracking-tight">Roadmap</h2>
+        <p className="text-white/80 mt-2">High‑level milestones—subject to community input.</p>
+        <section className="mt-6 grid md:grid-cols-3 gap-6">
+          <Card>
+            <h3 className="font-semibold">Phase 1 — Setup</h3>
+            <ul className="list-disc pl-5 text-sm text-white/90 mt-2 space-y-1">
+              <li>Branding & socials</li>
+              <li>Website + Presale</li>
+              <li>Audit of presale wallet flow</li>
+            </ul>
+          </Card>
+          <Card>
+            <h3 className="font-semibold">Phase 2 — Launch</h3>
+            <ul className="list-disc pl-5 text-sm text-white/90 mt-2 space-y-1">
+              <li>TGE & distribution</li>
+              <li>DEX listing & initial liquidity</li>
+              <li>Community quests & referral events</li>
+            </ul>
+          </Card>
+          <Card>
+            <h3 className="font-semibold">Phase 3 — Expand</h3>
+            <ul className="list-disc pl-5 text-sm text-white/90 mt-2 space-y-1">
+              <li>Utilities / mini‑apps</li>
+              <li>Partnerships & CEX outreach</li>
+              <li>Ongoing growth + governance</li>
+            </ul>
+          </Card>
+        </section>
+      </div>
+    );
+
+    // ---------------- Presale (admin‑gated, mobile+desktop Phantom) ----------------
+    const DEFAULTS = {
+      tokenName: 'BOSSMAN',
+      treasury: '',            // set your treasury address before launch
+      network: 'devnet',       // 'devnet' or 'mainnet-beta'
+      rate: 150000,            // tokens per 1 SOL
+      minSol: 0.02,
+      maxSol: 5,
+      hardcapSol: 500,
+      startISO: '',
+      endISO: '',
+      raised: 0,
+      buyers: [],
+    };
+
+    function phase(cfg){
+      const now = new Date().toISOString();
+      if (cfg.startISO && now < cfg.startISO) return 'upcoming';
+      if (cfg.endISO && now > cfg.endISO) return 'ended';
+      return 'live';
+    }
+
+    const Stat = ({ label, value }) => (
+      <div className="bg-white/10 rounded-xl p-4">
+        <p className="text-sm text-white/70">{label}</p>
+        <p className="text-2xl font-semibold">{value}</p>
+      </div>
+    );
+
+    const PresalePage = () => {
+      const WALLET = '4tSGzvNQKWkdQRtRsrvb5FKgxCD5a5UrqUVv51mRjk72'; // provided address
+      const [copied, setCopied] = React.useState(false);
+
+      async function copy(text){
+        try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(()=>setCopied(false), 1200); }
+        catch(e){ const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); setCopied(true); setTimeout(()=>setCopied(false), 1200); }
+      }
+
+      return (
+        <div className="py-12">
+          <h2 className="text-3xl font-bold tracking-tight">Presale</h2>
+          <p className="text-white/80 mt-2">Send SOL to the treasury wallet below. After confirming your transfer, you will receive <b>BOSSMAN</b> Immediately.</p>
+
+          <div className="grid md:grid-cols-2 gap-6 mt-8">
+            <Card>
+              <h3 className="text-lg font-semibold mb-3">Treasury Wallet (SOL)</h3>
+              <div className="flex gap-2">
+                <input readOnly value={WALLET} className="flex-1 px-3 py-3 rounded-xl bg-white/10 text-white/90" />
+                <button onClick={()=>copy(WALLET)} className="px-4 py-3 rounded-xl btn-accent font-semibold">{copied ? 'Copied' : 'Copy'}</button>
+              </div>
+              <p className="text-xs text-white/60 mt-2">Always double‑check the address before sending.</p>
+            </Card>
+
+            <Card>
+              <h3 className="text-lg font-semibold mb-3">Presale Rate</h3>
+              <ul className="text-sm text-white/90 space-y-2">
+                <li>0.03 SOL — <b>40,000</b> BOSSMAN</li>
+                <li>0.05 SOL — <b>60,000</b> BOSSMAN</li>
+                <li>0.1 SOL — <b>120,000</b> BOSSMAN</li>
+                <li>0.5 SOL — <b>600,000</b> BOSSMAN</li>
+                <li>1 SOL — <b>1,200,000</b> BOSSMAN</li>
+                <li>5 SOL —<b>7,000,000</b> BOSSMAN</li>
+                <li>10 SOL —<b>15,000,000</b> BOSSMAN</li>
+              </ul>
+              <p className="text-xs text-white/60 mt-3">YOU WILL RECEIVE BOSSMAN Immediately YOU SEND SOL.</p>
+            </Card>
+          </div>
+        </div>
+      );
+    };
+
+    // Airdrop
+    const AirdropPage = () => (
+      <div className="py-12">
+        <h2 className="text-3xl font-bold tracking-tight">Airdrop</h2>
+        <p className="text-white/80 mt-1">Join the official Bossman airdrop via our Telegram bot.</p>
+        <div className="grid md:grid-cols-2 gap-6 mt-6">
+          <Card>
+            <h3 className="text-lg font-semibold">Official Link</h3>
+            <div className="mt-3 flex gap-3">
+              <a target="_blank" rel="noreferrer" href="https://t.me/bossmanairdropBot?start=MASTER" className="px-5 py-3 rounded-2xl btn-accent font-semibold">Open Airdrop Bot</a>
+              <a target="_blank" rel="noreferrer" href="https://t.me/bossmanairdropBot?start=MASTER" className="px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/20">Share Link</a>
+            </div>
+            <p className="text-xs text-white/60 mt-3 break-all">https://t.me/bossmanairdropBot?start=MASTER</p>
+          </Card>
+          <Card>
+            <h3 className="text-lg font-semibold">How It Works</h3>
+            <ul className="list-disc pl-5 text-sm text-white/90 mt-2 space-y-1">
+              <li>Tap “Open Airdrop Bot” and start the Telegram bot.</li>
+              <li>Complete the simple tasks to earn points.</li>
+              <li>Invite friends to increase your rewards.</li>
+            </ul>
+          </Card>
+        </div>
+      </div>
+    );
+
+    // Whitepaper
+    const WhitepaperPage = () => (
+      <div className="py-12">
+        <h2 className="text-3xl font-bold tracking-tight">Bossman Whitepaper</h2>
+        <p className="text-white/80 mt-1">An AI-Powered Trading Signal Agent on the Solana Network</p>
+        <div className="grid md:grid-cols-3 gap-6 mt-6">
+          <Card className="md:col-span-2 prose">
+            <h3>Abstract</h3>
+            <p>Bossman (BMAN) is a community-driven meme token on Solana focused on fair access, transparent presale mechanics, and simple utilities that deliver real participation value.</p>
+            <h3>1. Introduction</h3>
+            <p>Bossman AI is a decentralized artificial intelligence (AI) agent designed to deliver real-time trading signals, insights, and analytics across the Solana blockchain ecosystem. Built entirely on Solana’s high-speed, low-cost infrastructure, Bossman AI bridges the gap between automated intelligence and decentralized finance (DeFi) by helping traders, investors, and communities make smarter, data-driven decisions.
+
+In a market where speed and accuracy define profitability, Bossman introduces a transparent, tamper-proof, and community-driven AI system that democratizes access to advanced trading intelligence on Solana.</p>
+            <h3>2. Problem</h3>
+            <p>Crypto traders face several key challenges:</p>
+    
+         <ul>
+          <li><h3>Unreliable trading signals:</h3> Most signal sources are centralized, manipulative, or paid without performance proof.</li>
+          <li><h3>Information overload:</h3> Traders are bombarded with unverified data, fake pump groups, and conflicting analytics.</li>
+          <li><h3>Lack of transparency:</h3> There’s no on-chain verification of signal performance or AI model credibility.</li>
+          <li><h3>Limited automation:</h3> Few decentralized AI tools integrate seamlessly with Solana-based assets and DEXs.</li>
+          </ul>
+            <h3>3. Solution: AI BOSSMAN</h3>
+            <p>Bossman AI solves these issues by combining AI signal generation, blockchain transparency, and community-driven validation.</p>
+           <h3> Core Features</h3>
+           <ul>
+            <li><h3>🧠 AI-Driven Market Analysis:</h3> Bossman’s machine learning model analyzes Solana trading pairs (e.g., SOL/USDT, Raydium tokens) and detects buy/sell signals based on momentum, sentiment, and liquidity data.</li>
+            <li><h3>🔗 On-Chain Signal Verification:</h3> Each trading signal is timestamped and recorded on-chain for full transparency.</li>
+            <li><h3>📈 Performance Tracking:</h3> Historical accuracy and win-rate of every signal are publicly viewable.</li>
+            <li><h3>🤖 Signal Automation:</h3> Users can connect compatible wallets or trading bots to automatically execute trades based on Bossman AI signals.</li>
+            <li><h3>💬 Community Feedback:</h3> Token holders can rate and vote on AI signal accuracy, improving future predictions.</li>
+            </ul>
+            <h3>4. Technology Stack</h3>
+            <ul>
+              <li><h3>Blockchain:</h3> Solana (chosen for its 65,000+ TPS throughput and sub-second finality).</li>
+              <li><h3>Smart Contracts:</h3> Rust-based Solana programs managing signal storage, access, and rewards.</li>
+              <li><h3>AI Engine:</h3> Python + TensorFlow models trained on real-time market, sentiment, and liquidity data.</li>
+              <li><h3>Data Feeds:</h3> Solana DEX APIs (Raydium, Jupiter), price oracles, and social sentiment scrapers.</li>
+              <li><h3>Frontend:</h3> React + Phantom Wallet integration for user interaction and signal display.</li>
+              </ul>
+            <h3>5. Tokenomics</h3>
+            <ul>
+              <li>Total Supply: 1,000,000,000 BMAN</li>
+              <li>Allocation: Presale 20%, Liquidity 15%, Community (Airdrop) 50%, Treasury 10%, Team 5% (vested)</li>
+              <h3>UTILITY</h3>
+              <li>Access premium AI trading signals.</li>
+              <li>Vote on Bossman DAO decisions.</li>
+              <li>Earn rewards by rating signal accuracy or contributing data.</li>
+              <li>Participate in Bossman staking pools to earn yield from AI subscription fees.</li>
+          
+            </ul>
+            <h3>6. Revenue Model</h3>
+            <ul>
+              <li><h3>AI Signal Subscriptions:</h3> Users pay BOSSMAN tokens to access high-tier AI predictions.</li>
+               <li><h3>Trading Bot Integration Fees:</h3> External bots or apps pay to integrate Bossman’s signal API.</li>
+                <li><h3>DAO Governance Fees:</h3> Small percentage of subscription fees directed to community treasury.</li>     
+              </ul>
+              <h3>7. Governance</h3>
+              <p>Bossman DAO will govern:</p>
+              <ul>
+                <li>AI model updates and transparency audits.</li>
+                <li>Signal-accuracy bounty programs.</li>
+                <li>Allocation of marketing and development funds.</li>
+                <li>Partnership proposals with Solana-based projects</li>
+                </ul>
+                <p>Every BOSSMAN holder can vote, ensuring the platform evolves based on community intelligence.</p>
+                <h3>8. Security and Transparency</h3>
+                <ul>
+                  <li>All smart contracts will undergo third-party audits.</li>
+                  <li>Every signal, model update, and performance report will be publicly logged.</li>
+                  <li>The system will never collect private trading data; all actions remain user-controlled and wallet-based.</li>
+                  </ul>
+                  <h3>9. Vision</h3>
+                  <p>o become the leading AI trading companion for the Solana ecosystem  providing users with trustless, transparent, and profitable trading signals backed by on-chain data and machine learning models.</p>
+                  <p>Bossman AI aims to make every trader, from beginners to experts, “trade like a bossman.”</p>
+                  <h3>10. Conclusion</h3>
+                  <p>Bossman AI represents the next evolution of trading intelligence on Solana  where AI precision meets blockchain transparency.</p>
+                   <p>By merging machine learning with decentralized infrastructure, Bossman empowers the Solana community with accurate, verified, and actionable trading insights  all while rewarding participation and transparency.</p>
+                    <p></p>
+                    <h3>Trade Smart. Trade Like a BMAN.</h3>
+          </Card>
+          <Card>
+            <h3 className="text-lg font-semibold">CONTENTS</h3>
+            <ul className="list-disc pl-5 text-sm text-white/90 mt-2 space-y-1">
+              <li>1. Introduction.</li>
+              <li>2.  Problem.</li>
+              <li>3. Solution: AI BOSSMAN</li>
+              <li><h3>4. Technology Stack</h3></li>
+              <li>5. Tokenomics</li>
+              <li>6. Revenue Mode</li>
+              <li>7. Governance</li>
+              <li>8. Security and Transparency</li>
+              <li>9. Vision</li>
+              <li>10. Conclusion</li>
+            </ul>
+          </Card>
+        </div>
+      </div>
+    );
+
+    // App
+    function App(){
+      const {route, navigate} = useHashRoute('/');
+      return (
+        <Container>
+          <Nav route={route} onNav={navigate} />
+          {route==='/' && <HomePage siteCfg={SITE_DEFAULTS} />}
+          {route==='/tokenomics' && <TokenomicsPage />}
+          {route==='/roadmap' && <RoadmapPage />}
+          {route==='/presale' && <PresalePage />}
+          {route==='/airdrop' && <AirdropPage />}
+          {route==='/whitepaper' && <WhitepaperPage />}
+          <div className="py-10 text-center text-xs text-white/60">© {new Date().getFullYear()} Bossman — Built on Solana</div>
+        </Container>
+      );
+    }
+
+    // Mount
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+
+    // Lightweight runtime tests (console-only)
+    (function runtimeTests(){
+      try {
+        console.log('[TEST] storage get ok', storage.get('__test', { ok: true }));
+        console.log('[TEST] window present?', !!hasWindow);
+        const ph = (cfg) => { const now = new Date().toISOString(); if (cfg.startISO && now < cfg.startISO) return 'upcoming'; if (cfg.endISO && now > cfg.endISO) return 'ended'; return 'live'; };
+        console.log('[TEST] phase()', ph({}), ph({ startISO: '2999-01-01T00:00:00Z' }), ph({ endISO: '2000-01-01T00:00:00Z' }));
+        console.log('[TEST] routes include airdrop/whitepaper?', routes.includes('/airdrop'), routes.includes('/whitepaper'));
+      } catch (e) { console.warn('[TEST] runtime tests skipped', e && e.message); }
+    })();
+  </script>
+</body>
 </html>
